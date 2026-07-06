@@ -1,4 +1,10 @@
 import User from "../models/User.js";
+import {
+  validateRegisterInput,
+  validateLoginInput,
+  validatePasswordResetInput,
+  isValidEmail,
+} from "../utility/validation.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
@@ -90,52 +96,6 @@ const sendPasswordResetEmail = async (email, token) => {
       <p>If you did not request this, you can safely ignore this email.</p>
     `,
   });
-};
-
-// --- Validation helpers ---
-const isValidEmail = (email) => {
-  if (!email) return false;
-  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return re.test(String(email).toLowerCase());
-};
-
-const validateRegisterInput = (body) => {
-  const errors = [];
-  const username = body.username && String(body.username).trim();
-  const email = body.email && String(body.email).trim();
-  const password = body.password && String(body.password);
-  const phone = body.phone && String(body.phone).trim();
-
-  if (!username || username.length < 3) {
-    errors.push("username must be at least 3 characters");
-  }
-  if (!email || !isValidEmail(email)) {
-    errors.push("invalid email address");
-  }
-  if (!password || password.length < 6) {
-    errors.push("password must be at least 6 characters");
-  }
-  if (phone && !/^\+?\d{7,15}$/.test(phone)) {
-    errors.push("invalid phone number");
-  }
-  return errors ? errors[0] : null;
-};
-
-const validateLoginInput = (body) => {
-  const errors = [];
-  const email = body.email && String(body.email).trim();
-  const password = body.password && String(body.password);
-  if (!email || !isValidEmail(email)) errors.push("invalid email address");
-  if (!password) errors.push("password is required");
-  return errors ? errors[0] : null;
-};
-
-const validatePasswordResetInput = (body) => {
-  const password = body.password && String(body.password);
-  if (!password || password.length < 6) {
-    return "password must be at least 6 characters";
-  }
-  return null;
 };
 
 // Register
@@ -403,30 +363,4 @@ export const logout = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
-};
-
-export const verifyToken = (req, res, next) => {
-  const token = req.cookies._actok;
-  if (!token)
-    return res.status(401).json({ verified: false, message: "TokenNotValid" });
-
-  jwt.verify(token, process.env.JWT, (err, user) => {
-    if (err) {
-      return res
-        .status(401)
-        .json({ verified: false, message: "TokenNotValid" });
-    }
-    req.userId = user.id;
-    next();
-  });
-};
-
-export const authorize = (roles) => {
-  return async (req, res, next) => {
-    const user = await User.findOne({ _id: req.userId });
-    if (!user || !roles.includes(user?.role)) {
-      return res.status(403).json({ message: "You don't have the permission" });
-    }
-    next();
-  };
 };
