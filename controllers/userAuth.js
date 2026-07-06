@@ -1,6 +1,8 @@
 import User from "../models/User.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
+import nodemailer from "nodemailer";
 
 const date = Date.now();
 const options = {
@@ -45,6 +47,51 @@ const clearAuthCookies = (res) => {
   res.clearCookie("_rftok", COOKIE_OPTIONS);
 };
 
+const createTransporter = () => {
+  if (
+    !process.env.EMAIL_HOST ||
+    !process.env.EMAIL_USER ||
+    !process.env.EMAIL_PASS
+  ) {
+    return null;
+  }
+
+  return nodemailer.createTransport({
+    host: process.env.EMAIL_HOST,
+    port: Number(process.env.EMAIL_PORT || 587),
+    secure: process.env.EMAIL_SECURE === "true",
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
+};
+
+const sendPasswordResetEmail = async (email, token) => {
+  const appUrl = (process.env.CLIENT_URL || "http://localhost:3000").replace(
+    /\/$/,
+    "",
+  );
+  const resetUrl = `${appUrl}/reset-password?token=${token}`;
+  const transporter = createTransporter();
+
+  if (!transporter) {
+    console.log(`[password-reset] To=${email} Link=${resetUrl}`);
+    return;
+  }
+
+  await transporter.sendMail({
+    from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
+    to: email,
+    subject: "Password Reset Request",
+    html: `
+      <p>You requested a password reset.</p>
+      <p><a href="${resetUrl}">Reset your password</a></p>
+      <p>If you did not request this, you can safely ignore this email.</p>
+    `,
+  });
+};
+
 // --- Validation helpers ---
 const isValidEmail = (email) => {
   if (!email) return false;
@@ -81,6 +128,14 @@ const validateLoginInput = (body) => {
   if (!email || !isValidEmail(email)) errors.push("invalid email address");
   if (!password) errors.push("password is required");
   return errors ? errors[0] : null;
+};
+
+const validatePasswordResetInput = (body) => {
+  const password = body.password && String(body.password);
+  if (!password || password.length < 6) {
+    return "password must be at least 6 characters";
+  }
+  return null;
 };
 
 // Register
@@ -245,12 +300,83 @@ export const refreshToken = async (req, res, next) => {
     setAuthCookies(res, accessToken, newRefreshToken);
     return res.status(200).json({ verified: true, message: "Token refreshed" });
   } catch (err) {
-    if (error.name === "TokenNotValid") {
+    if (err.name === "TokenNotValid") {
       clearAuthCookies(res);
       return res
         .status(401)
         .json({ verified: false, message: "TokenNotValid" });
     }
+    next(err);
+  }
+};
+
+export const forgotPassword = async (req, res, next) => {
+  const email = String(req.body.email || "")
+    .trim()
+    .toLowerCase();
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ message: "invalid email address" });
+  }
+
+  try {
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(200).json({
+        message: "If an account exists, a reset link has been sent.",
+      });
+    }
+
+    const resetToken = crypto.randomBytes(32).toString("hex");
+    user.resetPasswordToken = crypto
+      .createHash("sha256")
+      .update(resetToken)
+      .digest("hex");
+    user.resetPasswordExpires = Date.now() + 60 * 60 * 1000;
+    await user.save();
+
+    await sendPasswordResetEmail(email, resetToken);
+
+    return res.status(200).json({
+      message: "If an account exists, a reset link has been sent.",
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const resetPassword = async (req, res, next) => {
+  const validationError = validatePasswordResetInput(req.body);
+  if (validationError) {
+    return res.status(400).json({ message: validationError });
+  }
+
+  try {
+    const token = String(req.body.token || "").trim();
+    if (!token) {
+      return res.status(400).json({ message: "reset token is required" });
+    }
+
+    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: Date.now() },
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        message: "reset token is invalid or has expired",
+      });
+    }
+
+    const salt = bcrypt.genSaltSync(10);
+    user.password = bcrypt.hashSync(String(req.body.password), salt);
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+    await user.save();
+
+    return res.status(200).json({ message: "Password reset successful" });
+  } catch (err) {
     next(err);
   }
 };
