@@ -1,7 +1,7 @@
 {
-  "name": "My Product Store",
+  "name": "Full Authentication Lifecycle API",
   "version": "1.0.0",
-  "description": "Backend Api for my store",
+  "description": "full auth backend system in Express Nodejs",
   "main": "index.js",
   "type": "module",
   "scripts": {
