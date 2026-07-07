@@ -1,6 +1,6 @@
-# My Product Store API
+# Full Authentication Lifecycle API
 
-A complete backend authentication and product management system built with Node.js, Express, MongoDB, and JWT. This project demonstrates a practical auth flow for an application, including user registration, login, Google-style auth support, password reset, role-based access control, and product CRUD operations.
+A complete backend authentication and product management system built with Node.js, Express, MongoDB, and JWT. This project demonstrates a practical auth flow for an application, including user registration, login, refresh-token rotation, logout revocation, Google-style auth support, password reset, role-based access control, and product CRUD operations.
 
 ## Features
 
